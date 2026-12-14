@@ -37,3 +37,9 @@ test("homepage identifies the lab and reports the running version", async () => 
   assert.match(html, /<h1>ITSD 85 CI\/CD Lab/);
   assert.ok(html.includes("Deployed version: " + (process.env.APP_VERSION || "dev")));
 });
+
+test("GET /api/add returns a numeric sum for signed decimals", async () => {
+  const res = await fetch(baseUrl + "/api/add?a=-1.5&b=4");
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { result: 2.5 });
+});
