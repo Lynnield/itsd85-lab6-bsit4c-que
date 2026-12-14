@@ -29,3 +29,11 @@ test("GET /api/add rejects non-numbers", async () => {
   const res = await fetch(`${baseUrl}/api/add?a=x&b=2`);
   assert.equal(res.status, 400);
 });
+
+test("homepage identifies the lab and reports the running version", async () => {
+  const res = await fetch(baseUrl);
+  assert.equal(res.status, 200);
+  const html = await res.text();
+  assert.match(html, /<h1>ITSD 85 CI\/CD Lab/);
+  assert.ok(html.includes("Deployed version: " + (process.env.APP_VERSION || "dev")));
+});
