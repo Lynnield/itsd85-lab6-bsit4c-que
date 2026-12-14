@@ -1,0 +1,6 @@
+"test","pr","sha","merged","healthy","seconds","run"
+"test-a","1","d02596cb5bb3c61a6fb5ff6206a77a83ffcc85d9","2026-12-14T03:05:20Z","2026-12-14T03:06:01Z","41","https://github.com/Lynnield/itsd85-lab6-bsit4c-que/actions/runs/49202852299"
+"test-c-broken","3","39c729d1a9a650d1e6f7d0c0a102efa74611a73c","2026-12-14T03:07:18Z","2026-12-14T03:08:06Z","48","https://github.com/Lynnield/itsd85-lab6-bsit4c-que/actions/runs/49203085492"
+"test-c-revert","4","dbd7713784c0926d28d1fd354b1c366f32d446af","2026-12-14T03:09:13Z","2026-12-14T03:12:23Z","190","https://github.com/Lynnield/itsd85-lab6-bsit4c-que/actions/runs/49203312883"
+"homepage-check","5","bcc73851b442801901a4c6a893a8f90d14107719","2026-12-14T03:13:06Z","2026-12-14T03:15:18Z","132","https://github.com/Lynnield/itsd85-lab6-bsit4c-que/actions/runs/49203776407"
+"api-check","6","c28d311d4e35d39f7ce3491998b5f8f8d8c77fb8","2026-12-14T03:16:06Z","2026-12-14T03:16:46Z","40","https://github.com/Lynnield/itsd85-lab6-bsit4c-que/actions/runs/49204137426"

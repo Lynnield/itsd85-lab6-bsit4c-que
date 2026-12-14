@@ -1,0 +1,240 @@
+\documentclass[conference]{IEEEtran}
+\usepackage{graphicx,amsmath,url}
+\usepackage[hidelinks]{hyperref}
+\newcommand{\repo}{https://github.com/Lynnield/itsd85-lab6-bsit4c-que}
+\begin{document}
+\title{From Merge to a Verified Container: Measuring Five Deployments on a Student Laptop}
+\author{\IEEEauthorblockN{Lynnield C. Que}\IEEEauthorblockA{BSIT 4C, ITSD 85, Laboratory 6}}
+\maketitle
+\begin{abstract}
+A successful build can leave a previous release running, and a successful deployment can still expose an incorrect page. This study examined whether a student laptop could distinguish these outcomes using a public GitHub repository and an Ubuntu virtual machine without a paid hosting plan. A hosted job checked a Node.js application, and a self-hosted runner rebuilt a Docker container after each accepted merge. The deployed service returned its source revision through a health endpoint. Five merges reached a verified version in a mean of 90.2 seconds, with a range of 40 to 190 seconds. A deliberate arithmetic fault failed an existing assertion and prevented a merge. A second fault changed the homepage heading and passed every original check. Reusing a cached image restored the previous revision in 12.86 seconds. A subsequent revert restored the intended content in the repository and deployed a new revision. These observations showed that an inexpensive pipeline could verify release identity, while the value of its quality gate depended on the behaviors covered by tests.
+\end{abstract}
+\begin{IEEEkeywords}
+continuous integration, continuous deployment, GitHub Actions, Docker, software engineering education
+\end{IEEEkeywords}
+
+\section{Introduction}
+A developer who manually copies files to a server must decide which revision to deploy, install the right dependencies, restart the process and check the result. A missed restart can leave a service responding normally with yesterday's code. A browser that shows a familiar page provides little evidence about which revision handled the request. For a laboratory exercise, the challenge was to make each transition observable with equipment already available to a student.
+
+The experiment followed the ITSD 85 laboratory protocol \cite{lab}. It treated the commit identifier as a value that could be followed from a merge through an image build to a running HTTP service. This made it possible to compare three observations independently: whether a change passed its tests, whether it reached the server, and whether it displayed the intended content.
+
+The evaluation addressed three questions.
+\begin{enumerate}
+\item[RQ1] Could a toolchain with no additional hosting subscription test and deploy a change automatically to a local server?
+\item[RQ2] How long elapsed from merge to verified deployment, and how quickly could the previous content be restored?
+\item[RQ3] Which deliberately faulty changes did the quality gate prevent from reaching the server?
+\end{enumerate}
+The study contributed a traceable set of five deployment measurements, an example of a rejected change, and a comparison of image reuse and source reversion. It also used a missed fault to identify a missing test. The evaluation concerned one small service and one machine.
+
+\section{Related Work}
+Shahin, Babar, and Zhu surveyed approaches and challenges across continuous integration, delivery and deployment \cite{shahin}. Their distinction between keeping a change releasable and automatically releasing it guided the choice of experimental endpoint. The last observation in this study was a response from the target server. A passing integration job alone would have left the last part of the process unmeasured.
+
+Hobeck and colleagues described the teaching of DevOps at two universities \cite{teaching}. Their account highlighted the problem of teaching lasting concepts as tools change. The present exercise used two faults to make a general concept visible. A check only provides evidence for the property that it actually examines. Students could see this even if the workflow platform were replaced.
+
+Faqih and colleagues examined tool use in GitHub Actions workflow files \cite{faqih}. Such files described the planned order of work. Here the analysis also used timestamps and HTTP responses. This additional evidence mattered because a valid deployment definition initially waited for a machine capable of running it.
+
+DORA's 2023 and 2024 reports examined delivery performance and the relationship between throughput and instability \cite{dora23,dora24}. The laboratory used a narrower lead time with a reproducible starting point. It excluded editing, review and time spent waiting for the pull request to become eligible for a merge. A rejected proposal was counted separately from a faulty release that reached the server.
+
+NIST's Secure Software Development Framework described activities for reducing software vulnerabilities \cite{ssdf}. Its guidance on software supply chains further addressed the relationship between source, build processes and artifacts \cite{nist}. The exercise recorded the source revision and retained an earlier image for recovery. A revision string alone could not establish who produced an image or whether its contents had been modified. This limited the claims that could be drawn from the health check.
+
+\section{System Design}
+Figure~\ref{arch} follows one change through the two execution environments. The workstation ran Git and Node.js 24. The application exposed a homepage, a JSON health endpoint and an addition endpoint. The test suite used the built-in Node.js test runner and opened a temporary listener on a port chosen by the operating system. This allowed HTTP assertions to run independently of a manually started application.
+
+\begin{figure*}[t]
+\centering\includegraphics[width=.92\textwidth]{pipeline.png}
+\caption{A change followed the numbered path from the workstation to the running service. A failed pull request check stopped the path before the merge.}\label{arch}
+\end{figure*}
+
+\subsection{Execution environments}
+The hosted Ubuntu job installed the locked dependencies with \texttt{npm ci}. This command left the manifests unchanged and checked consistency with the lock file \cite{npm}. ESLint and the test suite ran in sequence. The initial suite checked addition, the health status and rejection of nonnumeric input. Repeating these checks on the merged revision provided a separate result for the code entering deployment.
+
+The deployment target was an Ubuntu Server 24.04 LTS cloud image provisioned in VirtualBox with cloud-init, two virtual CPUs, 3 GiB of memory and a 25 GiB virtual disk. The host exposed SSH on loopback port 2222 and the application on loopback port 8080. The guest forwarded application traffic through Docker to port 3000 in the container. A browser on the laptop could therefore inspect the service without publishing a public web address.
+
+The runner initiated its connection to GitHub from the guest. Registering it as a system service allowed it to reconnect after a reboot. The experiment verified this behavior by leaving a deployment queued, restarting the guest and observing the job complete. The original queue delay was excluded from the five merge measurements because that run began before the server was provisioned.
+
+\subsection{Resource choices}
+Table~\ref{tools} identifies paid alternatives by function. The comparison assumes an existing laptop, internet access and a public repository. It does not estimate electricity, maintenance time or hardware depreciation. The guest shared physical resources with the development tools, so demand from other processes could affect the measurements.
+
+\begin{table}[ht]
+\caption{Tools and illustrative paid alternatives}\label{tools}
+\centering\small
+\begin{tabular}{lll}\hline
+Function & Selected tool & Paid alternative\\\hline
+Editing & VS Code & WebStorm subscription\\
+Hosted CI & GitHub Actions & CircleCI paid plan\\
+Server & VirtualBox guest & Amazon EC2 instance\\
+Runtime & Docker Engine & Managed container hosting\\
+Test execution & Node.js & Hosted testing service\\\hline
+\end{tabular}
+\end{table}
+
+\section{Implementation}
+\subsection{Merge and deployment controls}
+The active branch ruleset required a pull request, a passing \texttt{test} check and protection against force pushes. A solo submission required zero approving reviews. Listing~1 shows the workflow fragment that linked the deployment job to the successful completion of the test job \cite{workflow}. The branch and event conditions also excluded pull requests and manual dispatches from deployment. The production concurrency group allowed an active deployment to finish.
+
+\noindent\textbf{Listing 1.} Deployment conditions in \texttt{ci-cd.yml}.
+\begin{verbatim}
+deploy:
+  needs: test
+  if: github.event_name == 'push' &&
+      github.ref == 'refs/heads/main'
+  runs-on: [self-hosted, linux, deploy]
+  concurrency:
+    group: production
+    cancel-in-progress: false
+\end{verbatim}
+
+\subsection{Build and verification}
+Docker Compose built the application from the checked-out source. The Dockerfile installed production dependencies, copied the application and passed the commit identifier into the runtime environment. The process ran as the image's unprivileged Node user. The image tag used the same revision. These two uses let an operator select an older build and inspect which revision answered a request.
+
+The deployment script requested \texttt{/health} up to 15 times, waiting two seconds between failed attempts. It checked for the expected revision in the response. This addressed a specific failure mode in which an old container could return a successful HTTP status before the new process was ready. An additional host-side request checked the returned version against the full GitHub merge identifier. The workflow recorded failure if the retry budget expired. Recovery still required an explicit action.
+
+\subsection{Recovery procedure}
+The first intervention selected the previously verified image with the \texttt{APP\_VERSION} variable and started Compose with \texttt{--no-build} \cite{compose}. The previous image had remained available under its commit tag. This method depended on local image retention and on compatibility with the current Compose configuration.
+
+The second intervention reverted the faulty merge relative to its first parent. A new pull request then followed the standard checks and deployment process. This preserved the history of both the error and the correction. The two interventions were performed in sequence so that a later deployment would retain the correction. The image operation recovered the service first. The revert reconciled the repository with the intended content.
+
+
+\section{Evaluation}
+\subsection{Measurement protocol}
+For each accepted pull request $i$, the experiment recorded the UTC merge timestamp $m_i$ from GitHub and the completion timestamp $h_i$ of the successful deployment health step. The observed duration was
+\begin{equation}
+T_i=h_i-m_i,\qquad \bar T=\frac{1}{5}\sum_{i=1}^{5}T_i .
+\end{equation}
+This interval included scheduling, the post-merge test job, image construction and startup. It excluded image cleanup and the time taken to collect screenshots. The use of server timestamps avoided adding the interval between local polling requests to the deployment time. The timestamps had one-second resolution. The measurement file included a URL for each run and the full revision for each observation.
+
+Table~\ref{measure} reports the observations in merge order. Figure~\ref{chart} plots the same values on a common scale. The sample mean was 90.2 s. The shortest observation was 40 s and the longest was 190 s, a spread of 150 s. The initial manual deployment, the first queued run, the rejected proposal and the local image switch were excluded from this sample.
+\begin{table}[ht]
+\caption{Merge to verified release, 14 December 2026 (UTC)}\label{measure}
+\centering\small
+\begin{tabular}{lrrr}\hline
+Change & Merge & Health & Time (s)\\\hline
+A: greeting & 03:05:20 & 03:06:01 & 41\\
+C: wrong title & 03:07:18 & 03:08:06 & 48\\
+C: revert & 03:09:13 & 03:12:23 & 190\\
+Homepage test & 03:13:06 & 03:15:18 & 132\\
+Addition test & 03:16:06 & 03:16:46 & 40\\
+\hline
+\end{tabular}
+\end{table}
+\begin{figure}[ht]
+\centering
+\begin{tabular}{llr}
+A: greeting & \rule{0.309in}{6pt} & 41\\
+C: wrong title & \rule{0.361in}{6pt} & 48\\
+C: revert & \rule{1.430in}{6pt} & 190\\
+Homepage test & \rule{0.993in}{6pt} & 132\\
+Addition test & \rule{0.301in}{6pt} & 40\\
+\end{tabular}
+\caption{Elapsed seconds from merge to the health check. Bar lengths begin at zero.}\label{chart}
+\end{figure}
+
+\subsection{Test A: accepted change}
+The first pull request added the student's name to the heading. The pull request ran the test job and skipped deployment. After the merge, the application displayed the personalized heading and the revision beginning \texttt{d02596c}. The deployment reached its health check in 41 s. Comparing the full identifier with the merge record connected a visible change to a specific run.
+
+\subsection{Test B: rejected change}
+The second pull request replaced addition with subtraction. For the input pair 2 and 3, the result changed from 5 to $-1$. The assertion failed, GitHub reported the merge as blocked, and the deployment job was skipped. The host still reported the full Test A revision. The pull request was closed without merging. There was no push-to-live time for this case. Treating a blocked change as a zero-second deployment would have lowered the mean incorrectly.
+
+\subsection{Test C: recovery}
+The next proposal replaced the heading with an intentionally incorrect release label. Neither arithmetic nor the JSON health response changed. The original tests passed and the wrong heading appeared after 48 s. This created a case in which both the workflow and the version check were correct while the user-facing result was wrong.
+
+A workstation stopwatch measured 12.86 s from initiating the SSH command to observing the previous revision through the forwarded health endpoint. This included connection setup and container recreation. The browser showed the approved heading again. The subsequent Git revert reached the health check in 190 s after merge. Its new revision began with \texttt{dbd7713}. The runner service was restarted while the deployment was queued. The timing included that delay. The observations could not establish why the job waited.
+
+The cached image had already restored service when the revert was merged. The revert interval therefore measured the time to deploy the corrected repository state. It cannot be interpreted as an independent measurement of downtime. Both recovery methods were observed once.
+
+\subsection{Follow-up checks}
+The fourth measured merge required a second attempt. Docker reported that the previous container was still running during removal. The deployment failed before verification and the service was temporarily unavailable. Retrying the failed job restored the service. The 132 s measurement included the failed attempt and the wait for the retry. This observation illustrated the cost of replacing a single instance in place. A second instance on a separate port would allow verification before switching traffic.
+
+The fourth measured merge added a request to the homepage that checked its lab heading and version. The final measured merge exercised the addition endpoint with $-1.5$ and $4$, expecting the JSON number $2.5$. These changes exercised the pipeline again without inventing changes to production behavior. The suite grew from three checks to five. A later change could still display the wrong student name because the new check verified the heading prefix.
+
+\section{Discussion}
+\subsection{What the gate established}
+One of the two intentionally faulty proposals was stopped before deployment. The other passed because the test set did not examine the heading. The contrast made the role of a version check precise. It answered which release had started. A business requirement, such as displaying the correct title, required an independent assertion. A useful review question was whether an intended change could be observed through an existing test.
+
+The two deliberate faults were chosen to probe different behaviors. Their ratio was unsuitable for predicting the frequency of failures in ordinary development. Similarly, the observed deployment times included warm caches and a period of runner unavailability. Five observations were sufficient to describe this exercise but offered little basis for predicting a tail latency or a service-level objective.
+
+\subsection{Operational boundaries}
+The machine needed to remain powered on, connected and able to run the guest. A hosted integration result could still be obtained while the deployment target was unavailable. A single guest also supplied no redundancy during container replacement. A successful health check after replacement provided no evidence of uninterrupted service during the transition.
+
+GitHub cautions against attaching persistent self-hosted runners to public repositories \cite{secure}. The exercise required approval for external contributor workflows and directed ordinary pull requests to hosted workers. The guest used a separate SSH key and host port forwards bound to loopback. These choices reduced exposure. Anyone permitted to execute arbitrary jobs on a Docker-capable guest could still control that guest. The lab machine should be powered down outside supervised demonstrations, and untrusted workflow changes should never be approved without inspection.
+
+\subsection{Threats to validity}
+Changes in the runner queue, network throughput and host workload could affect elapsed time. The tests ran sequentially on a single laptop. The application had no database migrations or external state, so the image rollback did not exercise schema compatibility. A cached image might also disappear after maintenance. A future experiment could randomize deployment order, separate cold and warm builds and probe the service continuously during replacement.
+
+\section{Conclusion and Future Work}
+For RQ1, the hosted checks and local runner deployed a merged application without a paid hosting plan. Test A completed without a manual server command. For RQ2, the five deployments averaged 90.2 s and ranged from 40 to 190 s. Local image reuse restored the earlier revision in 12.86 s, and the source revert deployed in 190 s after merge. For RQ3, the gate blocked the arithmetic fault and admitted the incorrect heading. Future work should test the complete title in staging, alert the operator to queued deployments and compare disposable runners with the persistent guest.
+
+\section*{Acknowledgment}
+The author thanks the ITSD 85 instructor for the laboratory protocol. OpenAI Codex assisted with provisioning, code changes, GitHub operations, evidence capture, calculations, document drafting and typesetting. The workflow and application were adapted from the course handout.
+
+
+
+\begin{thebibliography}{12}
+\bibitem{lab} ITSD 85, “Automated CI/CD from local dev to GitHub to deployment server,” course laboratory handout, pp. 1--31.
+\bibitem{shahin} M. Shahin, M. A. Babar, and L. Zhu, “Continuous integration, delivery and deployment: A systematic review on approaches, tools, challenges and practices,” \emph{IEEE Access}, vol. 5, pp. 3909--3943, 2017.
+\bibitem{teaching} R. Hobeck, I. Weber, L. Bass, and H. Yasar, “Teaching DevOps: A tale of two universities,” in \emph{Proc. SPLASH-E}, 2021.
+\bibitem{faqih} A. R. Faqih, A. Taufiqurrahman, J. H. Husen, and M. K. Sabariah, “Empirical analysis of CI/CD tools usage in GitHub Actions workflows,” \emph{J. Informatics and Web Engineering}, vol. 3, no. 2, pp. 251--261, 2024, doi: 10.33093/jiwe.2024.3.2.18.
+\bibitem{dora23} DORA, \emph{2023 Accelerate State of DevOps Report}, Google Cloud, 2023.
+\bibitem{dora24} DORA, \emph{2024 Accelerate State of DevOps Report}, Google Cloud, 2024.
+\bibitem{ssdf} NIST, \emph{Secure Software Development Framework (SSDF) Version 1.1}, SP 800-218, Feb. 2022, doi: 10.6028/NIST.SP.800-218.
+\bibitem{nist} NIST, \emph{Strategies for the Integration of Software Supply Chain Security in DevSecOps CI/CD Pipelines}, SP 800-204D, Feb. 2024, doi: 10.6028/NIST.SP.800-204D.
+\bibitem{npm} npm, “npm ci,” accessed Dec. 14, 2026. [Online]. Available: \url{https://docs.npmjs.com/cli/commands/npm-ci/}
+\bibitem{workflow} GitHub, “Workflow syntax for GitHub Actions,” accessed Dec. 14, 2026. [Online]. Available: \url{https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax}
+\bibitem{compose} Docker, “Docker compose up,” accessed Dec. 14, 2026. [Online]. Available: \url{https://docs.docker.com/reference/cli/docker/compose/up/}
+\bibitem{secure} GitHub, “Secure use reference,” accessed Dec. 14, 2026. [Online]. Available: \url{https://docs.github.com/en/actions/reference/security/secure-use}
+\end{thebibliography}
+\clearpage\onecolumn
+\section*{Appendix A. Evidence and guide questions}
+\noindent Repository: \url{https://github.com/Lynnield/itsd85-lab6-bsit4c-que}\\
+Release: \url{https://github.com/Lynnield/itsd85-lab6-bsit4c-que/releases/tag/v1.0}
+
+Table~\ref{results} maps the laboratory scenarios to the numbered captures in Appendix B. The linked pull requests retain the merge decisions. The CSV in the repository links to the corresponding deployment runs.
+\begin{table}[h]
+\caption{Part 7.5 results and evidence}\label{results}
+\centering
+\begin{tabular}{lllll}\hline
+Test & Expected & Observed & Time & Capture\\\hline
+A & Green checks and new page & Name and \texttt{d02596c} live & 00:41 & 9\\
+B & Merge blocked & Failed sum, server unchanged & N/A & 10\\
+C, Method 1 & Restored content, new SHA & Revert \texttt{dbd7713} live & 03:10 & 13\\
+C, Method 2 & Reuse previous image & \texttt{d02596c} live & 00:12.86 & 12\\\hline
+\end{tabular}
+\end{table}
+\begin{enumerate}
+\item \textbf{Integration, delivery and deployment.} Continuous integration merges work frequently and checks it automatically. Continuous delivery keeps a tested revision ready for release with a possible human release decision. Continuous deployment automatically releases a qualifying revision. This project implemented integration and continuous deployment after a merge.
+\item \textbf{Job ordering.} The dependency \texttt{needs: test} waited for a successful test job. Without it a push to the main branch could start deployment in parallel with a test that subsequently failed.
+\item \textbf{Network reachability.} The runner opened an outbound connection from the guest and requested work. GitHub did not need an inbound SSH connection. Port forwarding let the workstation inspect the result.
+\item \textbf{Dependency installation.} The lock file fixed the package versions. A clean installation failed on inconsistent manifests rather than rewriting the lock file during a build.
+\item \textbf{Revision identity.} The SHA linked the health response to an exact source revision and identified the retained Docker image needed for a rollback.
+\item \textbf{Rollback choices.} An urgent incident justified switching to a cached image. Reverting through Git preserved review and made the fix durable. Both steps were used here because a later build from the faulty branch could otherwise reintroduce the heading.
+\item \textbf{Public runner risks.} Untrusted jobs could modify the guest or access its credentials. The project isolated the guest, required external contributor workflow approval, protected the default branch and ran pull request checks on hosted machines. The runner still required supervision.
+\item \textbf{Paid alternative.} A local Ubuntu guest in VirtualBox provided the compute environment that could otherwise have been rented from Amazon EC2. This required keeping the laptop available.
+\end{enumerate}
+\subsection*{Reading the evidence}
+The captures combine real browser pages with command output or GitHub API records where the signed-out interface hid details. Captures 4 and 6 use the downloaded job log and runner status respectively. Online with busy set to false indicates an idle runner. The signed-in Settings page and expanded Actions interface were unavailable. Capture 11 shows the deliberately incorrect release. The live pages in captures 9 and 12 have the same version because the image was reused. Full-size PNGs are included in the repository.
+\clearpage
+\section*{Appendix B. Workstation}
+\begin{center}\includegraphics[width=0.96\linewidth,height=.385\textheight,keepaspectratio]{screenshots/cp1-versions.png}\\[4pt]\textbf{Capture 1.} Tool versions and repository SSH authentication.\end{center}
+\begin{center}\includegraphics[width=0.96\linewidth,height=.385\textheight,keepaspectratio]{screenshots/cp2-local.png}\\[4pt]\textbf{Capture 2.} Local application and original three passing tests.\end{center}
+\clearpage
+\section*{Appendix B. Repository and integration}
+\begin{center}\includegraphics[width=0.96\linewidth,height=.385\textheight,keepaspectratio]{screenshots/cp3-repository.png}\\[4pt]\textbf{Capture 3.} Initial GitHub repository file list after renaming.\end{center}
+\begin{center}\includegraphics[width=0.96\linewidth,height=.385\textheight,keepaspectratio]{screenshots/cp4-test.png}\\[4pt]\textbf{Capture 4.} Hosted test job and selected lines from the GitHub Actions log.\end{center}
+\clearpage
+\section*{Appendix B. Deployment environment}
+\begin{center}\includegraphics[width=0.96\linewidth,height=.385\textheight,keepaspectratio]{screenshots/cp5-manual.png}\\[4pt]\textbf{Capture 5.} Manual deployment with Docker hello-world output.\end{center}
+\begin{center}\includegraphics[width=0.96\linewidth,height=.385\textheight,keepaspectratio]{screenshots/cp6-runner.png}\\[4pt]\textbf{Capture 6.} GitHub runner API and service status after reboot.\end{center}
+\clearpage
+\section*{Appendix B. Verified releases}
+\begin{center}\includegraphics[width=0.96\linewidth,height=.245\textheight,keepaspectratio]{screenshots/cp6-deploy-green.png}\\[4pt]\textbf{Capture 7.} Successful test and deployment jobs in run 1.\end{center}
+\begin{center}\includegraphics[width=0.96\linewidth,height=.245\textheight,keepaspectratio]{screenshots/cp6-live.png}\\[4pt]\textbf{Capture 8.} First automatic deployment, revision b8fd935.\end{center}
+\begin{center}\includegraphics[width=0.96\linewidth,height=.245\textheight,keepaspectratio]{screenshots/test-a.png}\\[4pt]\textbf{Capture 9.} Test A. Personalized page after the first merge.\end{center}
+\clearpage
+\section*{Appendix B. Rejected proposal}
+\begin{center}\includegraphics[width=0.96\linewidth,height=.81\textheight,keepaspectratio]{screenshots/test-b.png}\\[4pt]\textbf{Capture 10.} Test B. Failed assertion, blocked merge and unchanged version.\end{center}
+\clearpage
+\section*{Appendix B. Recovery}
+\begin{center}\includegraphics[width=0.96\linewidth,height=.245\textheight,keepaspectratio]{screenshots/test-c-broken.png}\\[4pt]\textbf{Capture 11.} Test C. Deliberately incorrect heading.\end{center}
+\begin{center}\includegraphics[width=0.96\linewidth,height=.245\textheight,keepaspectratio]{screenshots/test-c-image.png}\\[4pt]\textbf{Capture 12.} Test C. Previous image restored without rebuilding.\end{center}
+\begin{center}\includegraphics[width=0.96\linewidth,height=.245\textheight,keepaspectratio]{screenshots/test-c-revert.png}\\[4pt]\textbf{Capture 13.} Test C. Reverted code deployed with a new identifier.\end{center}
+\end{document}
